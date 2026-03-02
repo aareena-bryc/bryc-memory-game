@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>BRYC ACT Memory Match</title>
+  <style>
+    :root { --bg:#fff; --fg:#111; --muted:#666; --card:#f6f6f6; --border:#111; --shadow: 0 2px 0 #111; }
+    body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; background:var(--bg); color:var(--fg); }
+    header { padding:16px; border-bottom:2px solid var(--border); display:flex; gap:12px; flex-wrap:wrap; align-items:center; justify-content:space-between; }
+    h1 { margin:0; font-size:18px; letter-spacing:0.2px; }
+    .controls { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+    select, button, input { font:inherit; padding:8px 10px; border:2px solid var(--border); background:#fff; color:var(--fg); border-radius:10px; box-shadow: var(--shadow); }
+    button { cursor:pointer; }
+    button:active { transform: translateY(1px); box-shadow: 0 1px 0 #111; }
+    main { padding:16px; max-width:1100px; margin:0 auto; }
+    .stats { display:flex; gap:16px; flex-wrap:wrap; margin: 8px 0 16px; color:var(--muted); }
+    .stats b { color:var(--fg); }
+    .grid { display:grid; gap:10px; }
+    .card {
+      border:2px solid var(--border);
+      border-radius:14px;
+      background:var(--card);
+      min-height:88px;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      text-align:center;
+      padding:10px;
+      cursor:pointer;
+      user-select:none;
+      box-shadow: var(--shadow);
+      position:relative;
+    }
+    .card.faceDown { background:#fff; }
+    .card.faceDown::after {
+      content:"BRYC";
+      position:absolute;
+      inset:0;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      font-weight:700;
+      letter-spacing:1px;
+      color:#111;
+    }
+    .card.revealed::after { content:""; }
+    .card.matched { background:#fff; opacity:0.65; cursor:default; }
+    .small { font-size:12px; color:var(--muted); }
+    .footer { margin-top:14px; color:var(--muted); font-size:12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>BRYC ACT Memory Match</h1>
+      <div class="small">Match term ↔ meaning/formula. Clean black & white. Fast ACT recall.</div>
+    </div>
+    <div class="controls">
+      <label class="small">Mode</label>
+      <select id="mode">
+        <option value="mixed" selected>Mixed (Math + Grammar + Strategy)</option>
+        <option value="math">Math only</option>
+        <option value="grammar">Grammar only</option>
+        <option value="strategy">Strategy only</option>
+      </select>
+
+      <label class="small">Pairs</label>
+      <select id="pairs">
+        <option>6</option>
+        <option selected>10</option>
+        <option>12</option>
+        <option>16</option>
+        <option>20</option>
+      </select>
+
+      <label class="small">Timer (min)</label>
+      <input id="minutes" type="number" min="0" step="1" value="0" style="width:80px" />
+
+      <button id="newGame">New Game</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="stats">
+      <div>Moves: <b id="moves">0</b></div>
+      <div>Matches: <b id="matches">0</b>/<span id="totalPairs">0</span></div>
+      <div>Time: <b id="time">0:00</b></div>
+      <div id="timerBox" style="display:none;">Remaining: <b id="remain">0:00</b></div>
+    </div>
+
+    <div id="grid" class="grid"></div>
+
+    <div class="footer">
+      Tip: Use “New Game” as a warm-up station. Teams compete for best time + lowest moves.
+    </div>
+  </main>
+
+<script>
+/**
+ * Data pulled from your BRYC ACT Study Companion (formulas, grammar rules, and strategies).
+ * You can expand this list anytime; the game will randomize from what’s here.
+ */
+const BANK = {
+  math: [
+    pair("Quadratic Formula", "x = (-b ± √(b² − 4ac)) / 2a"),
+    pair("Discriminant meaning", "b²−4ac > 0 two real; =0 one real; <0 no real"),
+    pair("Distance–Time", "v = d/t ; d = vt ; t = d/v"),
+    pair("Slope-intercept", "y = mx + b"),
+    pair("Slope formula", "m = (y₂−y₁)/(x₂−x₁)"),
+    pair("Perpendicular slope", "negative reciprocal: −1/m"),
+    pair("Distance formula", "d = √[(x₂−x₁)² + (y₂−y₁)²]"),
+    pair("Midpoint", "((x₁+x₂)/2 , (y₁+y₂)/2)"),
+    pair("Mean", "sum of values ÷ count"),
+    pair("Median", "middle value when sorted"),
+    pair("Mode", "most frequent value"),
+    pair("Triangle sum", "interior angles = 180°"),
+    pair("Complementary", "add to 90°"),
+    pair("Supplementary", "add to 180°"),
+    pair("Pythagorean Theorem", "a² + b² = c² (c is hypotenuse)"),
+    pair("45-45-90", "x : x : x√2"),
+    pair("30-60-90", "x : x√3 : 2x"),
+    pair("SOH", "sin = opp/hyp"),
+    pair("CAH", "cos = adj/hyp"),
+    pair("TOA", "tan = opp/adj"),
+    pair("Circle area", "A = πr²"),
+    pair("Circle circumference", "C = 2πr"),
+    pair("Circle (origin)", "x² + y² = r²"),
+    pair("Circle (center)", "(x−h)² + (y−k)² = r²"),
+    pair("Rectangular prism volume", "V = l·w·h"),
+    pair("Cylinder volume", "V = πr²h"),
+    pair("Sphere volume", "V = 4/3 πr³"),
+  ],
+  grammar: [
+    pair("Comma in a list", "use commas in lists of 3+ items"),
+    pair("Comma + intro", "comma after introductory phrase/clause"),
+    pair("Comma + FANBOYS", "before FANBOYS joining 2 independent clauses"),
+    pair("Semicolon", "joins two independent clauses (like a period)"),
+    pair("Colon", "introduces list/explanation; before colon must be a full sentence"),
+    pair("Apostrophe", "contractions + possession (usually add 's)"),
+    pair("Comma red flag", "don’t split subject & verb with a comma"),
+    pair("Comma red flag 2", "don’t split verb & direct object with a comma"),
+    pair("Concision rule", "shortest clear option is usually best"),
+    pair("Delete redundancy", "remove repeated meaning / doubled synonyms"),
+  ],
+  strategy: [
+    pair("Two-pass approach", "easy/medium first; return to time-eaters later"),
+    pair("Guess strategically", "eliminate, pick one, move (no blanks)"),
+    pair("Stay neutral", "one hard question doesn’t predict the rest"),
+    pair("Protect time", "score grows when you avoid getting stuck"),
+    pair("Use the booklet", "circle tough items; underline what’s asked; mark evidence"),
+    pair("PECC", "Picture → Estimate → Compute → Check"),
+    pair("Math pacing", "~66 seconds per question (practice target)"),
+    pair("Reading approach", "skim + blurb each paragraph; then answer with evidence"),
+    pair("Science approach", "go question → matching graph/table; follow data not beliefs"),
+  ]
+};
+
+function pair(a,b){ return {a, b}; }
+
+const els = {
+  mode: document.getElementById("mode"),
+  pairs: document.getElementById("pairs"),
+  minutes: document.getElementById("minutes"),
+  newGame: document.getElementById("newGame"),
+  grid: document.getElementById("grid"),
+  moves: document.getElementById("moves"),
+  matches: document.getElementById("matches"),
+  totalPairs: document.getElementById("totalPairs"),
+  time: document.getElementById("time"),
+  timerBox: document.getElementById("timerBox"),
+  remain: document.getElementById("remain"),
+};
+
+let state = {
+  cards: [],
+  first: null,
+  lock: false,
+  moves: 0,
+  matched: 0,
+  totalPairs: 0,
+  startTs: null,
+  tick: null,
+  countdownTick: null,
+  countdownLeft: 0,
+  gameOver: false,
+};
+
+function shuffle(arr){
+  for (let i=arr.length-1;i>0;i--){
+    const j = Math.floor(Math.random()*(i+1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function pickPairs(){
+  const mode = els.mode.value;
+  const n = parseInt(els.pairs.value,10);
+
+  let source = [];
+  if (mode === "mixed"){
+    source = [...BANK.math, ...BANK.grammar, ...BANK.strategy];
+  } else {
+    source = [...BANK[mode]];
+  }
+
+  // If user requests more pairs than available, cap it.
+  const cap = Math.min(n, source.length);
+  const chosen = shuffle(source).slice(0, cap);
+  return chosen;
+}
+
+function buildDeck(pairs){
+  const deck = [];
+  pairs.forEach((p, idx) => {
+    deck.push({ id: `${idx}-A`, key: idx, text: p.a, faceDown:true, matched:false });
+    deck.push({ id: `${idx}-B`, key: idx, text: p.b, faceDown:true, matched:false });
+  });
+  return shuffle(deck);
+}
+
+function layoutGrid(count){
+  // reasonable responsive columns
+  const width = window.innerWidth;
+  let cols = 4;
+  if (count <= 12) cols = 4;
+  else if (count <= 20) cols = 5;
+  else cols = 6;
+  if (width < 520) cols = 3;
+  els.grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+}
+
+function render(){
+  els.grid.innerHTML = "";
+  layoutGrid(state.cards.length);
+
+  state.cards.forEach((c, idx) => {
+    const div = document.createElement("div");
+    div.className = "card " + (c.matched ? "matched" : (c.faceDown ? "faceDown" : "revealed"));
+    div.setAttribute("data-idx", idx);
+    div.setAttribute("role","button");
+    div.setAttribute("aria-label","memory card");
+    div.tabIndex = 0;
+
+    if (!c.faceDown || c.matched) div.textContent = c.text;
+
+    div.addEventListener("click", onFlip);
+    div.addEventListener("keydown", (e)=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); onFlip.call(div); } });
+
+    els.grid.appendChild(div);
+  });
+
+  els.moves.textContent = state.moves;
+  els.matches.textContent = state.matched;
+  els.totalPairs.textContent = state.totalPairs;
+}
+
+function onFlip(){
+  if (state.lock || state.gameOver) return;
+  const idx = parseInt(this.getAttribute("data-idx"),10);
+  const card = state.cards[idx];
+  if (card.matched || !card.faceDown) return;
+
+  if (!state.startTs){
+    state.startTs = Date.now();
+    startTimer();
+  }
+
+  card.faceDown = false;
+  render();
+
+  if (!state.first){
+    state.first = idx;
+    return;
+  }
+
+  // second flip
+  state.moves += 1;
+  const firstCard = state.cards[state.first];
+  const secondCard = card;
+
+  if (firstCard.key === secondCard.key){
+    firstCard.matched = true;
+    secondCard.matched = true;
+    state.matched += 1;
+    state.first = null;
+
+    if (state.matched === state.totalPairs){
+      endGame(true);
+    } else {
+      render();
+    }
+  } else {
+    state.lock = true;
+    const prev = state.first;
+    state.first = null;
+    setTimeout(() => {
+      state.cards[prev].faceDown = true;
+      secondCard.faceDown = true;
+      state.lock = false;
+      render();
+    }, 700);
+  }
+
+  render();
+}
+
+function fmtTime(sec){
+  const m = Math.floor(sec/60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2,"0")}`;
+}
+
+function startTimer(){
+  if (state.tick) clearInterval(state.tick);
+  state.tick = setInterval(() => {
+    const sec = Math.floor((Date.now() - state.startTs)/1000);
+    els.time.textContent = fmtTime(sec);
+  }, 250);
+
+  const mins = parseInt(els.minutes.value,10) || 0;
+  if (mins > 0){
+    els.timerBox.style.display = "block";
+    state.countdownLeft = mins * 60;
+    els.remain.textContent = fmtTime(state.countdownLeft);
+    if (state.countdownTick) clearInterval(state.countdownTick);
+    state.countdownTick = setInterval(() => {
+      if (state.gameOver) return;
+      state.countdownLeft -= 1;
+      els.remain.textContent = fmtTime(Math.max(0,state.countdownLeft));
+      if (state.countdownLeft <= 0){
+        endGame(false);
+      }
+    }, 1000);
+  } else {
+    els.timerBox.style.display = "none";
+    if (state.countdownTick) clearInterval(state.countdownTick);
+    state.countdownTick = null;
+  }
+}
+
+function endGame(won){
+  state.gameOver = true;
+  if (state.tick) clearInterval(state.tick);
+  if (state.countdownTick) clearInterval(state.countdownTick);
+
+  const timeSec = state.startTs ? Math.floor((Date.now() - state.startTs)/1000) : 0;
+  const msg = won
+    ? `✅ Completed! Time: ${fmtTime(timeSec)} | Moves: ${state.moves}`
+    : `⏱️ Time’s up! Matches: ${state.matched}/${state.totalPairs} | Moves: ${state.moves}`;
+  setTimeout(()=>alert(msg), 50);
+}
+
+function newGame(){
+  state = {
+    cards: [],
+    first: null,
+    lock: false,
+    moves: 0,
+    matched: 0,
+    totalPairs: 0,
+    startTs: null,
+    tick: null,
+    countdownTick: null,
+    countdownLeft: 0,
+    gameOver: false,
+  };
+
+  const pairs = pickPairs();
+  state.totalPairs = pairs.length;
+  state.cards = buildDeck(pairs);
+
+  els.time.textContent = "0:00";
+  els.moves.textContent = "0";
+  els.matches.textContent = "0";
+  els.totalPairs.textContent = String(state.totalPairs);
+
+  render();
+}
+
+els.newGame.addEventListener("click", newGame);
+window.addEventListener("resize", ()=>layoutGrid(state.cards.length));
+newGame();
+</script>
+</body>
+</html>
